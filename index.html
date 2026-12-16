@@ -294,6 +294,15 @@
         let players = [];
         let matches = [];
         let upcomingMatches = [];
+        let playoffsData = {
+            qf1: { s1: null, s2: null },
+            qf2: { s1: null, s2: null },
+            qf3: { s1: null, s2: null },
+            qf4: { s1: null, s2: null },
+            sf1: { s1: null, s2: null },
+            sf2: { s1: null, s2: null },
+            final: { s1: null, s2: null }
+        };
 
         const venuesList = [
             "Tasca - Restaurant Billares Wilmaryck",
@@ -308,6 +317,7 @@
                     players = data.players || [];
                     matches = data.matches || [];
                     upcomingMatches = data.upcoming || [];
+                    if (data.playoffs) playoffsData = data.playoffs;
                 }
             } catch(e) {
                 console.error("Error cargando datos:", e);
@@ -332,7 +342,8 @@
             let payloadData = {
                 players: players,
                 matches: matches,
-                upcoming: upcomingMatches
+                upcoming: upcomingMatches,
+                playoffs: playoffsData
             };
 
             try {
@@ -688,18 +699,88 @@
                 return;
             }
 
+            const getWinner = (p1, p2, key) => {
+                if (!p1 || !p2) return null;
+                let res = playoffsData[key];
+                if (!res || res.s1 === null || res.s2 === null) return null;
+                if (res.s1 > res.s2) return p1;
+                if (res.s2 > res.s1) return p2;
+                return null;
+            };
+
+            const qfMatches = [
+                { key: 'qf1', label: 'Llave 1', p1: { ...top8[0], seed: 1 }, p2: { ...top8[7], seed: 8 } },
+                { key: 'qf2', label: 'Llave 2', p1: { ...top8[3], seed: 4 }, p2: { ...top8[4], seed: 5 } },
+                { key: 'qf3', label: 'Llave 3', p1: { ...top8[1], seed: 2 }, p2: { ...top8[6], seed: 7 } },
+                { key: 'qf4', label: 'Llave 4', p1: { ...top8[2], seed: 3 }, p2: { ...top8[5], seed: 6 } }
+            ];
+
+            const wQf1 = getWinner(qfMatches[0].p1, qfMatches[0].p2, 'qf1');
+            const wQf2 = getWinner(qfMatches[1].p1, qfMatches[1].p2, 'qf2');
+            const wQf3 = getWinner(qfMatches[2].p1, qfMatches[2].p2, 'qf3');
+            const wQf4 = getWinner(qfMatches[3].p1, qfMatches[3].p2, 'qf4');
+
+            const sfMatches = [
+                { key: 'sf1', label: 'Semifinal 1', p1: wQf1, p2: wQf2, placeholder1: 'Ganador Llave 1', placeholder2: 'Ganador Llave 2' },
+                { key: 'sf2', label: 'Semifinal 2', p1: wQf3, p2: wQf4, placeholder1: 'Ganador Llave 3', placeholder2: 'Ganador Llave 4' }
+            ];
+
+            const wSf1 = getWinner(wQf1, wQf2, 'sf1');
+            const wSf2 = getWinner(wQf3, wQf4, 'sf2');
+            const champion = getWinner(wSf1, wSf2, 'final');
+
+            const renderMatchCard = (m) => {
+                let res = playoffsData[m.key] || { s1: null, s2: null };
+                let hasScore = res.s1 !== null && res.s2 !== null;
+                let p1Win = hasScore && res.s1 > res.s2;
+                let p2Win = hasScore && res.s2 > res.s1;
+
+                let name1 = m.p1 ? `${m.p1.seed ? m.p1.seed + '. ' : ''}${m.p1.name}` : `<span class="text-slate-500 italic">${m.placeholder1}</span>`;
+                let name2 = m.p2 ? `${m.p2.seed ? m.p2.seed + '. ' : ''}${m.p2.name}` : `<span class="text-slate-500 italic">${m.placeholder2}</span>`;
+
+                let adminBtn = (isAdminLoggedIn && m.p1 && m.p2) ? `
+                    <button onclick="setPlayoffResult('${m.key}', '${m.p1.name}', '${m.p2.name}')" class="mt-2 w-full bg-amber-500/20 hover:bg-amber-500 text-amber-300 hover:text-slate-950 border border-amber-500/40 font-bold py-1 px-2 rounded text-[11px] transition">
+                        <i class="fa-solid fa-pen-to-square mr-1"></i> ${hasScore ? 'Editar Marcador' : 'Registrar Resultado'}
+                    </button>
+                ` : '';
+
+                return `
+                    <div class="p-3 bg-slate-950 rounded-lg border ${hasScore ? 'border-emerald-500/40' : 'border-slate-800'} space-y-1.5">
+                        <div class="flex justify-between items-center text-[10px] text-slate-400 uppercase font-bold">
+                            <span>${m.label}</span>
+                            ${hasScore ? '<span class="text-emerald-400"><i class="fa-solid fa-check-circle"></i> Finalizado</span>' : '<span>Pendiente</span>'}
+                        </div>
+                        <div class="flex justify-between items-center ${p1Win ? 'text-emerald-400 font-black' : 'text-white font-semibold'}">
+                            <span class="truncate pr-2">${name1}</span>
+                            <span class="bg-slate-900 px-2 py-0.5 rounded border border-slate-700 font-mono text-amber-400">${res.s1 !== null ? res.s1 : '-'}</span>
+                        </div>
+                        <div class="flex justify-between items-center ${p2Win ? 'text-emerald-400 font-black' : 'text-white font-semibold'}">
+                            <span class="truncate pr-2">${name2}</span>
+                            <span class="bg-slate-900 px-2 py-0.5 rounded border border-slate-700 font-mono text-amber-400">${res.s2 !== null ? res.s2 : '-'}</span>
+                        </div>
+                        ${adminBtn}
+                    </div>
+                `;
+            };
+
+            let resetBtn = isAdminLoggedIn ? `
+                <div class="col-span-1 md:col-span-3 flex justify-end">
+                    <button onclick="resetPlayoffs()" class="bg-red-600/20 hover:bg-red-600 text-red-400 hover:text-white border border-red-500/40 px-3 py-1.5 rounded-lg text-xs font-bold transition">
+                        <i class="fa-solid fa-rotate-left mr-1"></i> Reiniciar Llaves de Fase Final
+                    </button>
+                </div>
+            ` : '';
+
             container.innerHTML = `
+                ${resetBtn}
                 <!-- CUARTOS DE FINAL -->
                 <div class="bg-slate-900 border border-amber-500/30 rounded-xl p-4 shadow space-y-3">
                     <h3 class="font-bold text-amber-400 border-b border-slate-800 pb-2 text-sm flex justify-between items-center">
                         <span><i class="fa-solid fa-people-group mr-1"></i> Cuartos de Final</span>
                         <span class="text-xs text-slate-400">4 Llaves</span>
                     </h3>
-                    <div class="space-y-2 text-xs">
-                        <div class="p-2 bg-slate-950 rounded border border-slate-800 flex justify-between"><span class="text-white font-bold">1. ${top8[0].name}</span><span class="text-slate-400">vs</span><span class="text-white font-bold">8. ${top8[7].name}</span></div>
-                        <div class="p-2 bg-slate-950 rounded border border-slate-800 flex justify-between"><span class="text-white font-bold">4. ${top8[3].name}</span><span class="text-slate-400">vs</span><span class="text-white font-bold">5. ${top8[4].name}</span></div>
-                        <div class="p-2 bg-slate-950 rounded border border-slate-800 flex justify-between"><span class="text-white font-bold">2. ${top8[1].name}</span><span class="text-slate-400">vs</span><span class="text-white font-bold">7. ${top8[6].name}</span></div>
-                        <div class="p-2 bg-slate-950 rounded border border-slate-800 flex justify-between"><span class="text-white font-bold">3. ${top8[2].name}</span><span class="text-slate-400">vs</span><span class="text-white font-bold">6. ${top8[5].name}</span></div>
+                    <div class="space-y-3 text-xs">
+                        ${qfMatches.map(m => renderMatchCard(m)).join('')}
                     </div>
                 </div>
 
@@ -710,14 +791,7 @@
                         <span class="text-xs text-slate-400">Cruce de Ganadores</span>
                     </h3>
                     <div class="space-y-4 text-xs pt-2">
-                        <div class="p-3 bg-slate-950 rounded border border-slate-800 text-center">
-                            <p class="text-slate-400 mb-1">Ganador Llave 1 vs Ganador Llave 2</p>
-                            <span class="font-bold text-amber-400 text-sm">Por definir</span>
-                        </div>
-                        <div class="p-3 bg-slate-950 rounded border border-slate-800 text-center">
-                            <p class="text-slate-400 mb-1">Ganador Llave 3 vs Ganador Llave 4</p>
-                            <span class="font-bold text-amber-400 text-sm">Por definir</span>
-                        </div>
+                        ${sfMatches.map(m => renderMatchCard(m)).join('')}
                     </div>
                 </div>
 
@@ -727,13 +801,71 @@
                         <span><i class="fa-solid fa-trophy text-amber-400 mr-1"></i> Gran Final</span>
                         <span class="text-xs text-amber-300 font-bold">Por el Título</span>
                     </h3>
-                    <div class="p-6 bg-gradient-to-b from-amber-500/10 to-slate-950 rounded border border-amber-500/40 text-center flex flex-col justify-center items-center h-40">
-                        <i class="fa-solid fa-medal text-amber-400 text-3xl mb-2"></i>
-                        <p class="text-xs text-slate-300 font-bold">Ganador Semifinal 1 vs Ganador Semifinal 2</p>
-                        <span class="text-amber-400 font-black text-sm mt-2">¡Gran Campeón de la Liga!</span>
+                    <div class="text-xs pt-2 space-y-4">
+                        ${renderMatchCard({ key: 'final', label: 'Final Única', p1: wSf1, p2: wSf2, placeholder1: 'Ganador Semifinal 1', placeholder2: 'Ganador Semifinal 2' })}
+                        
+                        <div class="p-5 bg-gradient-to-b from-amber-500/20 to-slate-950 rounded-xl border border-amber-500/50 text-center flex flex-col justify-center items-center">
+                            <i class="fa-solid fa-crown text-amber-400 text-3xl mb-2 ${champion ? 'animate-bounce' : ''}"></i>
+                            <span class="text-[11px] uppercase tracking-wider text-slate-400 font-bold">Campeón Liga Municipal 2026</span>
+                            <p class="text-amber-400 font-black text-base mt-1">
+                                ${champion ? `🏆 ${champion.name} 🏆` : 'Por definir'}
+                            </p>
+                        </div>
                     </div>
                 </div>
             `;
+        }
+
+        function setPlayoffResult(key, name1, name2) {
+            if (!isAdminLoggedIn) return alert("Debes iniciar sesión como Administrador.");
+            
+            let current = playoffsData[key] || { s1: 0, s2: 0 };
+            let s1Input = prompt(`Carambolas de ${name1}:`, current.s1 !== null ? current.s1 : "0");
+            if (s1Input === null) return;
+            let s1 = parseInt(s1Input);
+
+            let s2Input = prompt(`Carambolas de ${name2}:`, current.s2 !== null ? current.s2 : "0");
+            if (s2Input === null) return;
+            let s2 = parseInt(s2Input);
+
+            if (isNaN(s1) || isNaN(s2) || s1 < 0 || s2 < 0) {
+                return alert("Por favor ingresa marcadores numéricos válidos.");
+            }
+            if (s1 === s2) {
+                return alert("En eliminación directa debe haber un ganador (no puede haber empate).");
+            }
+
+            playoffsData[key] = { s1: s1, s2: s2 };
+
+            if (key === 'qf1' || key === 'qf2') {
+                playoffsData.sf1 = { s1: null, s2: null };
+                playoffsData.final = { s1: null, s2: null };
+            } else if (key === 'qf3' || key === 'qf4') {
+                playoffsData.sf2 = { s1: null, s2: null };
+                playoffsData.final = { s1: null, s2: null };
+            } else if (key === 'sf1' || key === 'sf2') {
+                playoffsData.final = { s1: null, s2: null };
+            }
+
+            saveData();
+            renderPlayoffs();
+        }
+
+        function resetPlayoffs() {
+            if (!isAdminLoggedIn) return alert("Debes iniciar sesión como Administrador.");
+            if (confirm("¿Seguro que deseas borrar todos los marcadores de la Fase Final?")) {
+                playoffsData = {
+                    qf1: { s1: null, s2: null },
+                    qf2: { s1: null, s2: null },
+                    qf3: { s1: null, s2: null },
+                    qf4: { s1: null, s2: null },
+                    sf1: { s1: null, s2: null },
+                    sf2: { s1: null, s2: null },
+                    final: { s1: null, s2: null }
+                };
+                saveData();
+                renderPlayoffs();
+            }
         }
 
         function handlePlayerSubmit(e) {
